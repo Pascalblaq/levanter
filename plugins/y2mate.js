@@ -1,43 +1,41 @@
-const { y2mate, bot, getBuffer, addAudioMetaData, yts, generateList, isUrl } = require('../lib/')
+const { y2mate, bot, yts, generateList, lang } = require('../lib/')
 const ytIdRegex =
   /(?:http(?:s|):\/\/|)(?:(?:www\.|)youtube(?:\-nocookie|)\.com\/(?:watch\?.*(?:|\&)v=|embed|shorts\/|v\/)|youtu\.be\/)([-_0-9A-Za-z]{11})/
 
 bot(
   {
     pattern: 'ytv ?(.*)',
-    desc: 'Download YouTube video',
+    desc: lang.plugins.y2mate.ytv_desc,
     type: 'download',
   },
   async (message, match) => {
     match = match || message.reply_message.text
-    if (!match) return await message.send('_Example: ytv url_')
+    if (!match) return await message.send(lang.plugins.y2mate.ytv_usage)
 
     if (match.startsWith('y2mate;')) {
       const [_, q, id] = match.split(';')
-      const result = await y2mate.dl(id, 'video', q)
-      return await message.sendFromUrl(result, { quoted: message.data })
+      const url = await y2mate.dl(id, 'video', q)
+      if (!url) return await message.send(lang.plugins.y2mate.no_video, { quoted: message.data })
+      return await message.sendFromUrl(url, { quoted: message.data })
     }
 
     if (!ytIdRegex.test(match)) {
-      return await message.send('*Provide a valid YouTube link!*', { quoted: message.data })
+      return await message.send(lang.plugins.y2mate.invalid_link, { quoted: message.data })
     }
 
     const vid = ytIdRegex.exec(match)
-    const res = await y2mate.get(vid[1], 'video')
-    if (isUrl(res)) return await message.sendFromUrl(res, { quoted: message.data })
-
     const { title, video, thumbnail, time } = await y2mate.get(vid[1])
     const buttons = []
 
     for (const q in video) {
       buttons.push({
-        text: `${q} (${video[q].fileSizeH || video[q].size})`,
+        text: `${q}`,
         id: `ytv y2mate;${q};${vid[1]}`,
       })
     }
 
     if (!buttons.length) {
-      return await message.send('*No video found*', { quoted: message.quoted })
+      return await message.send(lang.plugins.y2mate.no_video, { quoted: message.quoted })
     }
 
     const list = generateList(
@@ -62,33 +60,34 @@ bot(
 bot(
   {
     pattern: 'yta ?(.*)',
-    desc: 'Download YouTube audio',
+    desc: lang.plugins.y2mate.yta_desc,
     type: 'download',
   },
   async (message, match) => {
     match = match || message.reply_message.text
-    if (!match) return await message.send('_Example: yta darari/yt url_')
+    if (!match) return await message.send(lang.plugins.y2mate.yta_usage)
 
     const vid = ytIdRegex.exec(match)
-    if (vid) match = vid[1]
+    let id, title, thumbUrl
 
-    const [video] = await yts(match, !!vid, null, message.id)
-    const { title, thumbnail, id } = video
-    const audio = await y2mate.get(id, 'audio')
+    if (vid) {
+      id = vid[1]
+      const info = await y2mate.get(id)
+      if (!info) return await message.send(lang.plugins.y2mate.no_audio, { quoted: message.data })
+      title = info.title
+      thumbUrl = info.thumbnail
+    } else {
+      const [video] = await yts(match, false, null, message.id)
+      if (!video) return await message.send(lang.plugins.y2mate.no_audio, { quoted: message.data })
+      id = video.id
+      title = video.title
+      thumbUrl = video.thumbnail?.url
+    }
 
-    if (isUrl(audio)) return await message.sendFromUrl(audio, { quoted: message.data })
+    const url = await y2mate.dl(id, 'audio')
+    if (!url) return await message.send(lang.plugins.y2mate.no_audio, { quoted: message.data })
 
-    const result = await y2mate.dl(id, 'audio')
+    return await message.sendFromUrl(url, { quoted: message.data, mimetype: 'audio/mpeg' })
 
-    if (!result) return await message.send('_Audio not found._', { quoted: message.data })
-
-    const { buffer } = await getBuffer(result)
-    if (!buffer) return await message.send(result, { quoted: message.data })
-
-    return await message.send(
-      await addAudioMetaData(buffer, title, '', '', thumbnail.url),
-      { quoted: message.data, mimetype: 'audio/mpeg' },
-      'audio'
-    )
   }
 )
